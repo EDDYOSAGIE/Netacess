@@ -11,7 +11,6 @@ type AdminPlan = Plan & {
 type PlanForm = {
   name: string;
   price_ngn: string;
-  price_esp: string;
   duration_days: string;
   is_recurring: boolean;
   is_active: boolean;
@@ -19,7 +18,6 @@ type PlanForm = {
 const EMPTY: PlanForm = {
   name: "",
   price_ngn: "",
-  price_esp: "",
   duration_days: "30",
   is_recurring: false,
   is_active: true,
@@ -29,7 +27,6 @@ function formFor(plan?: AdminPlan): PlanForm {
   return plan ? {
     name: plan.name,
     price_ngn: String(plan.price_ngn_kobo / 100),
-    price_esp: plan.price_esp,
     duration_days: String(plan.duration_days),
     is_recurring: plan.is_recurring,
     is_active: plan.is_active,
@@ -38,6 +35,7 @@ function formFor(plan?: AdminPlan): PlanForm {
 
 export default function AdminPlans() {
   const [plans, setPlans] = useState<AdminPlan[]>([]);
+  const [espRate, setEspRate] = useState("");
   const [editing, setEditing] = useState<AdminPlan | null>(null);
   const [form, setForm] = useState<PlanForm>(EMPTY);
   const [showForm, setShowForm] = useState(false);
@@ -51,7 +49,12 @@ export default function AdminPlans() {
     try { setPlans(await api<AdminPlan[]>("/api/admin/plans")); }
     catch (e) { setError((e as ApiError).message); }
   }
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+    api<{ esp_to_ngn: string }>("/api/admin/currency-rate")
+      .then((rate) => setEspRate(rate.esp_to_ngn))
+      .catch((e) => setError((e as ApiError).message));
+  }, []);
 
   function startCreate() {
     setEditing(null); setForm(EMPTY); setError(""); setNotice(""); setShowForm(true);
@@ -68,7 +71,6 @@ export default function AdminPlans() {
     const body = {
       name: form.name.trim(),
       price_ngn_kobo: Math.round(Number(form.price_ngn) * 100),
-      price_esp: form.price_esp,
       duration_days: Number(form.duration_days),
       is_recurring: form.is_recurring,
       is_active: form.is_active,
@@ -103,6 +105,10 @@ export default function AdminPlans() {
     finally { setAvailabilityBusy(null); }
   }
 
+  const nairaAmount = Number(form.price_ngn);
+  const rate = Number(espRate);
+  const estimatedEspees = nairaAmount > 0 && rate > 0 ? (nairaAmount / rate).toFixed(4) : "";
+
   return (
     <AdminShell>
       <div className="row">
@@ -118,7 +124,7 @@ export default function AdminPlans() {
         <div className="grid2">
           <div className="field"><label htmlFor="plan-name">Name</label><input id="plan-name" required maxLength={80} value={form.name} onChange={(e) => change("name", e.target.value)} /></div>
           <div className="field"><label htmlFor="plan-ngn">Price in Naira</label><input id="plan-ngn" type="number" required min="1" step="0.01" value={form.price_ngn} onChange={(e) => change("price_ngn", e.target.value)} /></div>
-          <div className="field"><label htmlFor="plan-esp">Price in Espees</label><input id="plan-esp" type="number" required min="0.0001" step="0.0001" value={form.price_esp} onChange={(e) => change("price_esp", e.target.value)} /></div>
+          <div className="field"><label htmlFor="plan-esp">Price in Espees (calculated)</label><input id="plan-esp" type="text" value={estimatedEspees} readOnly aria-describedby="plan-esp-rate" /><span id="plan-esp-rate" className="hint">Based on 1 ESP = {espRate ? `₦${Number(espRate).toLocaleString("en-NG", { maximumFractionDigits: 4 })}` : "loading rate"}.</span></div>
           <div className="field"><label htmlFor="plan-duration">Validity in days</label><input id="plan-duration" type="number" required min="1" step="1" value={form.duration_days} onChange={(e) => change("duration_days", e.target.value)} /></div>
         </div>
         <label className="row" style={{ justifyContent: "flex-start" }}><input type="checkbox" checked={form.is_recurring} onChange={(e) => change("is_recurring", e.target.checked)} /> Recurring monthly plan</label>

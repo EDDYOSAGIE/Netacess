@@ -1,8 +1,9 @@
 from datetime import timedelta
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 import re
 import secrets
 
+from django.db import transaction
 from django.db.models import Count, Q, Sum
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -21,6 +22,11 @@ from apps.plans.models import Plan, Subscription
 
 from . import providers
 from .models import AuditLog, CurrencyRate
+
+
+def _price_in_espees(price_ngn_kobo, esp_to_ngn):
+    naira_amount = Decimal(price_ngn_kobo) / Decimal("100")
+    return (naira_amount / esp_to_ngn).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
 
 
 class IsStaff(BasePermission):
@@ -175,13 +181,18 @@ class CurrencyRateView(APIView):
     def patch(self, request):
         serializer = self.RateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        rate = CurrencyRate.current()
-        rate.esp_to_ngn = serializer.validated_data["esp_to_ngn"]
-        rate.save(update_fields=["esp_to_ngn", "updated_at"])
-        AuditLog.objects.create(
-            actor=request.user, action="currency_rate_updated", target_type="currency_rate",
-            target_id="esp_to_ngn", reason=f"Updated to NGN {rate.esp_to_ngn} per ESP",
-        )
+        with transaction.atomic():
+            rate = CurrencyRate.current()
+            rate.esp_to_ngn = serializer.validated_data["esp_to_ngn"]
+            rate.save(update_fields=["esp_to_ngn", "updated_at"])
+            plans = list(Plan.objects.all())
+            for plan in plans:
+                plan.price_esp = _price_in_espees(plan.price_ngn_kobo, rate.esp_to_ngn)
+            Plan.objects.bulk_update(plans, ["price_esp"])
+            AuditLog.objects.create(
+                actor=request.user, action="currency_rate_updated", target_type="currency_rate",
+                target_id="esp_to_ngn", reason=f"Updated to NGN {rate.esp_to_ngn} per ESP",
+            )
         return Response({"esp_to_ngn": rate.esp_to_ngn, "updated_at": rate.updated_at})
 
 
@@ -192,7 +203,7 @@ class AdminPlanSerializer(serializers.ModelSerializer):
         model = Plan
         fields = ["id", "code", "name", "price_ngn_kobo", "price_esp", "is_recurring",
                   "duration_days", "is_active", "espees_product_sku", "espees_payment_ref"]
-        read_only_fields = ["id", "espees_product_sku", "espees_payment_ref"]
+        read_only_fields = ["id", "price_esp", "espees_product_sku", "espees_payment_ref"]
 
 
 class AdminPlanListCreate(APIView):
@@ -209,7 +220,10 @@ class AdminPlanListCreate(APIView):
         for _ in range(5):
             code = f"{base}_{secrets.token_hex(3).upper()}"
             if not Plan.objects.filter(code=code).exists():
-                plan = serializer.save(code=code)
+                rate = CurrencyRate.current().esp_to_ngn
+                plan = serializer.save(code=code, price_esp=_price_in_espees(
+                    serializer.validated_data["price_ngn_kobo"], rate,
+                ))
                 break
         else:
             return Response({"error": "code_generation_failed", "message": "Could not generate a plan identifier."}, status=503)
@@ -225,7 +239,9 @@ class AdminPlanDetail(APIView):
         plan = get_object_or_404(Plan, pk=pk)
         serializer = AdminPlanSerializer(plan, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
-        plan = serializer.save()
+        price_ngn_kobo = serializer.validated_data.get("price_ngn_kobo", plan.price_ngn_kobo)
+        rate = CurrencyRate.current().esp_to_ngn
+        plan = serializer.save(price_esp=_price_in_espees(price_ngn_kobo, rate))
         AuditLog.objects.create(actor=request.user, action="plan_updated", target_type="plan",
                                 target_id=str(plan.pk), reason="Updated through staff plan manager")
         return Response(AdminPlanSerializer(plan).data)

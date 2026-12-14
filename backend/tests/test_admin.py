@@ -29,7 +29,7 @@ class AdminApiTests(TestCase):
             pt.start()
             self.addCleanup(pt.stop)
         cache.clear()
-        self.monthly, _ = make_plans()
+        self.monthly, self.onetime = make_plans()
         self.cust = User.objects.create_user("+2348060000001", full_name="Cust", is_phone_verified=True)
         self.staff = User.objects.create_user("+2348060000002", full_name="Staff", is_staff=True)
         _, self.p = initiate_payment(self.cust, self.monthly, "flutterwave", "a1")
@@ -70,8 +70,12 @@ class AdminApiTests(TestCase):
         self.assertEqual(audit.actor, self.staff)
         self.assertEqual(audit.target_id, "esp_to_ngn")
 
+        self.monthly.refresh_from_db()
+        self.onetime.refresh_from_db()
+        self.assertEqual(self.monthly.price_esp, Decimal("11.9033"))
+        self.assertEqual(self.onetime.price_esp, Decimal("23.8067"))
         plan = APIClient().get("/api/plans").data[0]
-        self.assertEqual(plan["price_esp_ngn_kobo"], Decimal("5250625"))
+        self.assertAlmostEqual(float(plan["price_esp_ngn_kobo"]), 5_000_000, delta=50)
 
     def test_currency_rate_rejects_non_positive_values(self):
         response = self.admin.patch("/api/admin/currency-rate", {"esp_to_ngn": "0"}, format="json")
@@ -137,11 +141,14 @@ class AdminApiTests(TestCase):
         created = self.admin.post("/api/admin/plans", data, format="json")
         self.assertEqual(created.status_code, 201)
         self.assertRegex(created.data["code"], r"^WEEKLY_[A-F0-9]{6}$")
+        self.assertEqual(created.data["price_esp"], "0.6250")
         plan_id = created.data["id"]
-        updated = self.admin.patch(f"/api/admin/plans/{plan_id}", {"name": "Weekly Plus", "price_esp": "3.0"}, format="json")
+        updated = self.admin.patch(f"/api/admin/plans/{plan_id}", {
+            "name": "Weekly Plus", "price_ngn_kobo": 1_000_000, "price_esp": "3.0",
+        }, format="json")
         self.assertEqual(updated.status_code, 200)
         self.assertEqual(updated.data["name"], "Weekly Plus")
-        self.assertEqual(updated.data["price_esp"], "3.0000")
+        self.assertEqual(updated.data["price_esp"], "2.5000")
         self.assertIn(created.data["code"], [p["code"] for p in APIClient().get("/api/plans").data])
 
     @patch("apps.payments.providers.espees.EspeesAdapter.create_plan_product", return_value=("SKU-TEST", "REF-TEST"))

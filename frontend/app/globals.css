@@ -403,10 +403,12 @@ textarea{font-family:inherit;font-size:15px;padding:12px 14px;border-radius:12px
  .support-topics{gap:10px}
  .support-topic{min-height:58px;padding:12px 18px;font-size:14px}
 }
-:root:not([data-theme="dark"]) .landing-header .theme-toggle,:root[data-theme="dark"] .landing-header .theme-toggle{color:#fff;border-color:rgba(255,255,255,.25);background:rgba(255,255,255,.1)}
+:root:not([data-theme="dark"]) .landing-header .theme-toggle{color:var(--ink);border-color:var(--line);background:var(--surface-solid)}
+:root[data-theme="dark"] .landing-header .theme-toggle{color:#fff;border-color:rgba(255,255,255,.25);background:rgba(255,255,255,.1)}
 :root .landing-header .theme-toggle>span:first-child{color:#83D8F2}
 @media(max-width:640px){
  .landing-header{position:absolute;z-index:25;top:0;left:0;right:0;min-height:84px;padding:12px 20px;background:transparent;border:0;backdrop-filter:none;-webkit-backdrop-filter:none}
+ :root:not([data-theme="dark"]) .landing-header .theme-toggle{color:#fff;border-color:rgba(255,255,255,.25);background:rgba(255,255,255,.1)}
  .landing-header .brand img{width:62px;height:56px}
  .landing-header .nav{margin-left:auto}
  .landing-header .nav>:not(.theme-toggle){display:none}

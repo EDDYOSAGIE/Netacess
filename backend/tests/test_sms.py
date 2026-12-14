@@ -209,36 +209,32 @@ class SMSOTPTests(TestCase):
         self.assertEqual(accepted.status_code, 200)
         self.assertEqual(PolicyAcceptance.objects.count(), 1)
 
-    def test_login_sends_and_verifies_email_otp_for_existing_staff_user(self):
+    def test_email_password_login_issues_token_without_email_otp(self):
         staff_user = User.objects.create_user(
             "+2348012345678", "staff-password-123", email="staff@example.com", is_staff=True,
         )
-        sent = self.client.post("/api/auth/otp/send", {
-            "email": "staff@example.com", "purpose": "login",
+        response = self.client.post("/api/auth/login", {
+            "email": " STAFF@example.com ", "password": "staff-password-123",
         }, format="json")
-        self.assertEqual(sent.status_code, 200)
-        code = self.email_code()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["user"]["id"], str(staff_user.id))
+        self.assertTrue(response.data["user"]["is_staff"])
+        self.assertIn("token", response.data)
+        from django.core import mail
+        self.assertEqual(len(mail.outbox), 0)
 
-        verified = self.client.post("/api/auth/otp/verify", {
-            "email": "staff@example.com", "purpose": "login", "code": code,
-        }, format="json")
-        self.assertEqual(verified.status_code, 200)
-        self.assertEqual(verified.data["user"]["id"], str(staff_user.id))
-        self.assertTrue(verified.data["user"]["is_staff"])
-        self.assertIn("token", verified.data)
+    def test_password_login_rejects_unknown_email_and_wrong_password(self):
+        User.objects.create_user("+2348012345679", "correct-password", email="known@example.com")
+        for email, password in (("missing@example.com", "some-password"), ("known@example.com", "wrong-password")):
+            response = self.client.post("/api/auth/login", {"email": email, "password": password}, format="json")
+            self.assertEqual(response.status_code, 401)
+            self.assertEqual(response.data["error"], "invalid_credentials")
 
-    def test_login_unknown_email_reports_missing_account_before_sending_otp(self):
-        sent = self.client.post("/api/auth/otp/send", {
-            "email": "missing@example.com", "purpose": "login",
+    def test_email_otp_login_purpose_is_rejected(self):
+        response = self.client.post("/api/auth/otp/send", {
+            "email": "known@example.com", "purpose": "login",
         }, format="json")
-        self.assertEqual(sent.status_code, 404)
-        self.assertEqual(sent.data["error"], "account_not_found")
-
-        verified = self.client.post("/api/auth/otp/verify", {
-            "email": "missing@example.com", "purpose": "login", "code": "123456",
-        }, format="json")
-        self.assertEqual(verified.status_code, 404)
-        self.assertEqual(verified.data["error"], "account_not_found")
+        self.assertEqual(response.status_code, 400)
 
     def test_send_throttled_by_ip(self):
         cache.clear()
@@ -277,14 +273,14 @@ class SMSOTPTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.data["error"], "email_in_use")
 
-    def test_login_rejects_ambiguous_legacy_email(self):
-        User.objects.create_user("+2348012345678", email="shared@example.com")
-        User.objects.create_user("+2348012345679", email="SHARED@example.com")
-        response = self.client.post("/api/auth/otp/send", {
-            "email": "shared@example.com", "purpose": "login",
+    def test_password_login_rejects_ambiguous_email(self):
+        User.objects.create_user("+2348012345678", "shared-password", email="shared@example.com")
+        User.objects.create_user("+2348012345679", "shared-password", email="SHARED@example.com")
+        response = self.client.post("/api/auth/login", {
+            "email": "shared@example.com", "password": "shared-password",
         }, format="json")
-        self.assertEqual(response.status_code, 409)
-        self.assertEqual(response.data["error"], "email_not_unique")
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.data["error"], "invalid_credentials")
 
 
 @override_settings(DEBUG=True, SMS_PROVIDER="console", SMS_ALLOWLIST=[])

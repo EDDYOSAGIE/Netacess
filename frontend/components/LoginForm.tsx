@@ -33,27 +33,29 @@ export function LoginForm({ staffMode = false }: { staffMode?: boolean }) {
     }
     const normalizedEmail = email.trim().toLowerCase();
     if (!normalizedEmail) { setErr("Enter your email address."); return; }
+    if (!password) { setErr("Enter your password."); return; }
     setBusy(true);
     try {
-      await api("/api/auth/otp/send", { body: { email: normalizedEmail, purpose: "login" } });
-      if (staffMode) sessionStorage.setItem("netacess_next", "/admin");
-      else sessionStorage.removeItem("netacess_next");
-      sessionStorage.setItem("netacess_signup", JSON.stringify({
-        email: normalizedEmail,
-        full_name: "",
-        mode: "login",
-        login_for: staffMode ? "staff" : "customer",
-      }));
-      router.push("/login/verify");
+      const result = await api<{ token: string; user: { is_staff?: boolean } }>("/api/auth/login", {
+        body: { email: normalizedEmail, password },
+      });
+      auth.set(result.token);
+      const next = sessionStorage.getItem("netacess_next");
+      sessionStorage.removeItem("netacess_next");
+      sessionStorage.removeItem("netacess_signup");
+      const safeNext = next?.startsWith("/") && !next.startsWith("//") ? next : null;
+      if (result.user?.is_staff) {
+        router.replace(safeNext && safeNext !== "/profile" ? safeNext : "/admin");
+      } else {
+        router.replace(safeNext && safeNext !== "/admin" ? safeNext : "/profile");
+      }
     } catch (x) {
       const error = x as ApiError;
-      if (error.code === "account_not_found") {
-        setErr(staffMode
-          ? "No staff account was found for this email. Ask the administrator to add it to your staff account."
-          : "No account was found for this email. Check the address or create an account first.");
-      } else {
-        setErr(error.message || "Something went wrong");
-      }
+      setErr(error.status === 401
+        ? "Email or password is incorrect. Check your details and try again."
+        : error.status === 429
+          ? "Too many sign-in attempts. Wait a minute and try again."
+          : error.message || "Something went wrong");
     } finally { setBusy(false); }
   }
 
@@ -66,15 +68,18 @@ export function LoginForm({ staffMode = false }: { staffMode?: boolean }) {
           <p className="lead" style={{ fontSize: 15 }}>
             {staffMode
                 ? "Enter your staff password to continue to the admin workspace."
-                : "Enter your email and we will email you a 6-digit sign-in code."}
+              : "Enter your email and password to access your account."}
           </p>
           {staffMode ? (
             <div className="field"><label htmlFor="staff-password">Password</label><input id="staff-password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></div>
           ) : (
-            <div className="field"><label htmlFor="email">Email</label><input id="email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" /></div>
+            <>
+              <div className="field"><label htmlFor="login-email">Email</label><input id="login-email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" /></div>
+              <div className="field"><label htmlFor="login-password">Password</label><input id="login-password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></div>
+            </>
           )}
           {err && <div className="alert bad" role="alert"><div>{err}</div></div>}
-          <button className="btn" disabled={busy}>{busy ? (staffMode ? "Signing in…" : "Sending…") : staffMode ? "Sign in" : "Send me a code"}</button>
+          <button className="btn" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
           {!staffMode && <span className="hint" style={{ textAlign: "center" }}>New here? <Link href="/signup" style={{ color: "var(--blue)", fontWeight: 700 }}>Create an account</Link></span>}
           {staffMode && <span className="hint" style={{ textAlign: "center" }}>Staff access only</span>}
         </form>

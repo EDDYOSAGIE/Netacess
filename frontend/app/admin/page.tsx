@@ -84,7 +84,7 @@ export default function Dashboard() {
 
       <form className="card" onSubmit={saveEspRate} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <h2 style={{ fontSize: 18, fontWeight: 800 }}>Espees conversion</h2>
-        <p className="hint">Set the current Naira value used for Espees price equivalents. Existing Espees checkout prices stay as configured per plan.</p>
+        <p className="hint">Set the current Naira value used for Espees prices. All plan Espees prices are recalculated when you save.</p>
         <div className="field" style={{ maxWidth: 360 }}>
           <label htmlFor="esp-to-ngn">1 ESP equals (₦)</label>
           <input id="esp-to-ngn" type="number" min="0.0001" step="0.0001" required value={espRate}

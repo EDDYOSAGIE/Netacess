@@ -21,7 +21,7 @@ log = logging.getLogger(__name__)
 class OTPDataSerializer(serializers.Serializer):
     email = serializers.EmailField()
     phone = serializers.CharField(required=False, allow_blank=True, default="")
-    purpose = serializers.ChoiceField(choices=("signup", "login", "reset", "phone_change"), required=False, default="signup")
+    purpose = serializers.ChoiceField(choices=("signup", "reset", "phone_change"), required=False, default="signup")
 
     def validate_email(self, value):
         return value.strip().lower()
@@ -57,6 +57,14 @@ class StaffPasswordLoginSerializer(serializers.Serializer):
     password = serializers.CharField(write_only=True, trim_whitespace=False, max_length=128)
 
 
+class PasswordLoginSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    password = serializers.CharField(write_only=True, trim_whitespace=False, max_length=128)
+
+    def validate_email(self, value):
+        return value.strip().lower()
+
+
 class OTPSendView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
@@ -83,18 +91,6 @@ class OTPSendView(APIView):
                     return Response({"error": "invalid_phone", "message": "Enter a valid phone number."}, status=400)
                 if User.objects.filter(phone=phone).exists():
                     return Response({"error": "phone_in_use", "message": "An account already uses this phone number."}, status=400)
-        if data["purpose"] == "login":
-            matches = User.objects.filter(email__iexact=data["email"], is_active=True)
-            if matches.count() > 1:
-                return Response({
-                    "error": "email_not_unique",
-                    "message": "This email is linked to more than one account. Contact support to update your account email.",
-                }, status=status.HTTP_409_CONFLICT)
-            if not matches.exists():
-                return Response({
-                    "error": "account_not_found",
-                    "message": "No active account exists for this email.",
-                }, status=status.HTTP_404_NOT_FOUND)
         try:
             send_email_otp(data["email"], data["purpose"])
         except EmailOTPError as exc:
@@ -134,6 +130,33 @@ class StaffPasswordLoginView(APIView):
         })
 
 
+class PasswordLoginView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "password_login"
+
+    def post(self, request):
+        serializer = PasswordLoginSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        matches = User.objects.filter(email__iexact=data["email"], is_active=True)
+        if matches.count() != 1:
+            return Response(
+                {"error": "invalid_credentials", "message": "Email or password is incorrect."},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+        user = matches.first()
+        if not user.check_password(data["password"]):
+            return Response(
+                {"error": "invalid_credentials", "message": "Email or password is incorrect."},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+        return Response({"verified": True, "token": AuthToken.issue(user), "user": {
+            "id": str(user.id), "phone": user.phone, "full_name": user.full_name, "is_staff": user.is_staff,
+        }})
+
+
 class OTPVerifyView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
@@ -143,20 +166,6 @@ class OTPVerifyView(APIView):
         serializer = OTPVerifySerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        login_user = None
-        if data["purpose"] == "login":
-            matches = User.objects.filter(email__iexact=data["email"], is_active=True)
-            if matches.count() > 1:
-                return Response({
-                    "error": "email_not_unique",
-                    "message": "This email is linked to more than one account. Contact support to update your account email.",
-                }, status=status.HTTP_409_CONFLICT)
-            login_user = matches.first()
-            if not login_user:
-                return Response({
-                    "error": "account_not_found",
-                    "message": "No active account exists for this email.",
-                }, status=status.HTTP_404_NOT_FOUND)
         try:
             verify_email_otp(data["email"], data["purpose"], data["code"])
         except EmailOTPError:
@@ -182,11 +191,6 @@ class OTPVerifyView(APIView):
                 token = AuthToken.issue(user)
             return Response({"verified": True, "token": token, "user": {
                 "id": str(user.id), "phone": user.phone, "full_name": user.full_name,
-            }})
-        if data["purpose"] == "login":
-            return Response({"verified": True, "token": AuthToken.issue(login_user), "user": {
-                "id": str(login_user.id), "phone": login_user.phone, "full_name": login_user.full_name,
-                "is_staff": login_user.is_staff,
             }})
         return Response({"verified": True})
 

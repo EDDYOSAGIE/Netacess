@@ -119,7 +119,7 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_PAGINATION_CLASS": "config.pagination.NewestFirst",
     "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.ScopedRateThrottle"],
-    "DEFAULT_THROTTLE_RATES": {"otp": "3/hour", "payments": "30/min", "staff_login": "5/min"},
+    "DEFAULT_THROTTLE_RATES": {"otp": "3/hour", "payments": "30/min", "staff_login": "5/min", "password_login": "5/min"},
 }
 
 # --- Netacess settings ---
