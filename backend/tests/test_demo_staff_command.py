@@ -28,6 +28,12 @@ class ProvisionDemoStaffCommandTests(TestCase):
         call_command("provision_demo_staff", *phones, emails=emails, stdout=StringIO())
         self.assertEqual(User.objects.filter(phone__in=phones).count(), 2)
 
+    def test_creates_staff_accounts_without_email(self):
+        call_command("provision_demo_staff", "+2348012345678", stdout=StringIO())
+        staff = User.objects.get(phone="+2348012345678")
+        self.assertTrue(staff.is_staff)
+        self.assertEqual(staff.email, "")
+
     def test_existing_customer_prevents_all_changes(self):
         customer = User.objects.create_user("+2348012345678", "customer-password")
 

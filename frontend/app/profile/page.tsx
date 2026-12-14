@@ -3,9 +3,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Logo } from "@/components/Logo";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { api, ApiError, auth, esp, fmtDate, fmtDateTime, money, naira, Plan } from "@/lib/api";
 
-type Me = { full_name: string; phone: string; is_staff: boolean; preferred_provider: string; subscription: null | { plan: string; plan_code: string; starts_at: string; expires_at: string; days_left: number; is_recurring: boolean } };
+type Me = { full_name: string; email: string; phone: string; is_staff: boolean; preferred_provider: string; subscription: null | { plan: string; plan_code: string; starts_at: string; expires_at: string; days_left: number; is_recurring: boolean } };
 type Tx = { id: string; plan: string; provider: string; amount: string; currency: string; status: string; created_at: string; card_brand: string; card_last4: string };
 type Note = { id: string; kind: string; title: string; body: string; link?: string; is_read: boolean; created_at: string };
 type Page<T> = { results: T[]; next: string | null; unread_count?: number };
@@ -27,6 +28,7 @@ export default function Profile() {
   const [open, setOpen] = useState(false);
   const [err, setErr] = useState("");
   const [copied, setCopied] = useState(false);
+  const [codeVisible, setCodeVisible] = useState(false);
   const [plans, setPlans] = useState<Plan[]>([]);
   const [saved, setSaved] = useState("");
 
@@ -78,6 +80,7 @@ export default function Profile() {
       <header className="header">
         <Logo />
         <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+          <ThemeToggle />
           <button className="bell" aria-label="Notifications" onClick={() => setOpen(!open)}>
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0B1F4B" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9z" /><path d="M10 20a2 2 0 0 0 4 0" /></svg>
             {unread > 0 && <span className="badge">{unread}</span>}
@@ -104,18 +107,62 @@ export default function Profile() {
         )}
       </header>
 
-      <main className="pwrap">
-        <div className="row">
-          <div><h1 style={{ fontSize: 30, fontWeight: 800, letterSpacing: -.8 }}>Hello, {me?.full_name || "there"}</h1>
-            <p className="hint" style={{ fontSize: 14 }}>{sub ? sub.plan : "No active plan"}</p></div>
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <Link href="/#plans" className="btn ghost sm">Browse plans</Link>
-            <button className="btn ghost sm" onClick={logout}>Log out</button>
+      <main className="profile-workspace">
+        <aside className="profile-rail">
+          <div className="profile-identity"><span className="profile-avatar">{initials}</span><div><b>{me?.full_name || "Your account"}</b><small>NetAccess customer</small></div></div>
+          <nav className="profile-nav" aria-label="Account settings">
+            <a className="active" href="#account-details"><span aria-hidden="true">◉</span> Profile settings</a>
+            <a href="#plan-access"><span aria-hidden="true">⌁</span> Plan &amp; access</a>
+            <a href="#renewal-settings"><span aria-hidden="true">↻</span> Renewal preference</a>
+            <a href="#transaction-history"><span aria-hidden="true">▤</span> Transactions</a>
+            <Link href="/support"><span aria-hidden="true">?</span> Help &amp; support</Link>
+          </nav>
+          <div className="profile-rail-bottom">
+            {me?.is_staff && <Link href="/admin">Staff dashboard</Link>}
+            <button onClick={logout}>Log out</button>
           </div>
-        </div>
+        </aside>
+
+        <div className="profile-content">
+          <div className="profile-page-heading">
+            <div><span className="profile-eyebrow">ACCOUNT SETTINGS</span><h1>{me?.full_name ? `Welcome back, ${me.full_name.split(" ")[0]}` : "Your account"}</h1><p>Manage your NetAccess details, plan, and payments.</p></div>
+            <Link href="/#plans" className="btn ghost sm">Browse plans</Link>
+          </div>
         {err && <div className="alert bad" role="alert"><div>{err}</div></div>}
 
-        <div className="grid2">
+        <section className="mobile-profile-overview" aria-label="Account overview">
+          <div className="mobile-overview-heading"><span>Good to see you</span><h2>{me?.full_name?.split(" ")[0] || "there"}</h2></div>
+          <div className="mobile-plan-card">
+            <div className="row"><b>{sub?.plan || "No active plan"}</b><span className={`pill ${sub ? "ok" : "warn"}`}>{sub ? "Active" : "Choose a plan"}</span></div>
+            {sub ? <>
+              <div className="mobile-plan-metric"><strong>{sub.days_left}</strong><span>days left<br /><small>Renews on demand</small></span></div>
+              <div className="bar"><div style={{ width: `${pct}%` }} /></div>
+              <Link href={`/checkout?plan=${sub.plan_code}${me?.preferred_provider ? `&provider=${me.preferred_provider}` : ""}`} className="mobile-plan-action">Renew plan</Link>
+            </> : <Link href="/#plans" className="mobile-plan-action">Browse plans</Link>}
+          </div>
+          <div className="mobile-access-card">
+            <div><span className="hint">Access code</span><strong>{code ? (codeVisible ? code : "•••• •••• ••••") : "Available after payment"}</strong></div>
+            {code && <button className="chip" onClick={() => setCodeVisible(!codeVisible)}>{codeVisible ? "Hide" : "Show"}</button>}
+          </div>
+          <div className="mobile-quick-links">
+            <Link href="/#plans"><span aria-hidden="true">↯</span>Buy plan</Link>
+            <a href="#transaction-history"><span aria-hidden="true">▤</span>Payments</a>
+            <Link href="/support"><span aria-hidden="true">◌</span>Support</Link>
+          </div>
+        </section>
+
+        <section className="card profile-details" id="account-details">
+          <div className="profile-section-heading"><div><h2>Profile settings</h2><p>Your details used to identify your NetAccess account.</p></div><span className="pill info">Account details</span></div>
+          <div className="profile-details-top"><span className="profile-avatar large">{initials}</span><div><b>{me?.full_name || "NetAccess customer"}</b><p>{me?.email || "Loading email address"}</p></div></div>
+          <div className="profile-fields">
+            <label className="field"><span>Full name</span><input value={me?.full_name || ""} readOnly placeholder="Your name" /></label>
+            <label className="field"><span>Email address</span><input value={me?.email || ""} readOnly placeholder="Your email" /></label>
+            <label className="field"><span>Phone number</span><input value={me?.phone || ""} readOnly placeholder="Your phone number" /></label>
+          </div>
+          <p className="profile-readonly-note">To change your account details, contact NetAccess support through the chat button.</p>
+        </section>
+
+        <div className="grid2" id="plan-access">
           <div className="card" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <div className="row"><b>Plan validity</b>{sub ? <span className="pill ok">Active</span> : <span className="pill warn">No plan</span>}</div>
             {sub ? (
@@ -150,7 +197,7 @@ export default function Profile() {
           const pref = me?.preferred_provider || "";
           const amt = !plan ? "" : pref === "espees" ? esp(plan.price_esp) : naira(plan.price_ngn_kobo);
           return (
-            <div className="card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <div className="card" id="renewal-settings" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
               <div className="row"><b>Next renewal</b><span className="hint" style={{ fontSize: 13 }}>Due by {fmtDate(sub.expires_at)}</span></div>
               {amt && <span style={{ fontSize: 26, fontWeight: 800, letterSpacing: -.5 }}>{amt}</span>}
               <div>
@@ -174,7 +221,7 @@ export default function Profile() {
           })() : <p className="hint">No Flutterwave card payment recorded yet. Bank transfer and other payment methods do not show card details here.</p>}
         </div>
 
-        <div className="card">
+        <div className="card" id="transaction-history">
           <div className="row" style={{ marginBottom: 12 }}>
             <h2 style={{ fontSize: 20, fontWeight: 800 }}>Transaction history</h2>
             <div className="chips">
@@ -200,6 +247,7 @@ export default function Profile() {
             </div>
           )}
           {txNext && <button className="btn ghost sm" style={{ marginTop: 14 }} onClick={more}>Load more</button>}
+        </div>
         </div>
       </main>
     </>

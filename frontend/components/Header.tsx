@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, auth } from "@/lib/api";
 import { Logo } from "./Logo";
+import { ThemeToggle } from "./ThemeToggle";
 
 export function Header({ landing = false }: { landing?: boolean }) {
   const [signedIn, setSignedIn] = useState(false);
@@ -17,9 +18,10 @@ export function Header({ landing = false }: { landing?: boolean }) {
     }
   }, []);
   return (
-    <header className="header">
+    <header className={`header ${landing ? "landing-header" : ""}`}>
       <Logo />
       <nav className="nav">
+        <ThemeToggle />
         {landing && <a href="#plans" className="hide">Plans</a>}
         {landing && <Link href="/how-it-works" className="hide">How it works</Link>}
         {(!signedIn || isStaff) && <Link href={isStaff ? "/admin" : "/staff-login"} className="btn ghost sm staff-link">{isStaff ? "Admin" : <><span className="staff-full">Staff sign in</span><span className="staff-compact">Staff</span></>}</Link>}

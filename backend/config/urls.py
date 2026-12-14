@@ -4,7 +4,7 @@ from django.urls import path
 from config.views import health
 from apps.adminops import views as ops
 from apps.access_codes.views import MyCodesView
-from apps.sms.views import OTPSendView, OTPVerifyView
+from apps.sms.views import OTPSendView, OTPVerifyView, StaffPasswordLoginView
 from apps.notifications.views import MarkRead, NotificationList
 from apps.orders.views import TransactionList
 from apps.payments.views import CreateOrderView, FlutterwaveWebhook, PaymentDetailView
@@ -17,6 +17,7 @@ urlpatterns = [
     path("api/auth/otp/send", OTPSendView.as_view()),
     path("api/auth/otp/request", OTPSendView.as_view()),
     path("api/auth/otp/verify", OTPVerifyView.as_view()),
+    path("api/auth/staff/login", StaffPasswordLoginView.as_view()),
     path("api/plans", PlanList.as_view()),
     path("api/orders", CreateOrderView.as_view()),
     path("api/payments/<uuid:pk>", PaymentDetailView.as_view()),

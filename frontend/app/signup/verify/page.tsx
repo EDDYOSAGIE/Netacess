@@ -94,14 +94,16 @@ export default function Verify() {
   return (
     <>
       <Header />
-      <div className="authwrap">
+      <div className="authwrap mobile-auth-page mobile-verify-page">
         <div className="authintro">
+          <button type="button" className="mobile-auth-back" onClick={() => r.back()} aria-label="Go back">←</button>
+          <span className="verify-icon" aria-hidden="true">✉</span>
           <h1>Check your email</h1>
-          <p className="lead">We sent a 6-digit verification code to your email. Enter it to finish.</p>
+          <p className="lead">Enter the 6-digit code we just sent to <b>{masked}</b>.</p>
           {p?.mode === "signup" && <Steps at={2} />}
         </div>
-        <form className="card authcard" onSubmit={verify}>
-          <h2>Enter the 6-digit code</h2>
+        <form className="card authcard mobile-auth-card" onSubmit={verify}>
+          <h2 className="mobile-form-heading">Verification code</h2>
           <p className="lead" style={{ fontSize: 15 }}>Sent to <b style={{ color: "var(--ink)" }}>{masked}</b>. The code is valid for 5 minutes.</p>
           <div className={`otp ${err ? "err" : ""}`}>
             {digits.map((d, i) => (

@@ -119,7 +119,7 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_PAGINATION_CLASS": "config.pagination.NewestFirst",
     "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.ScopedRateThrottle"],
-    "DEFAULT_THROTTLE_RATES": {"otp": "3/hour", "payments": "30/min"},
+    "DEFAULT_THROTTLE_RATES": {"otp": "3/hour", "payments": "30/min", "staff_login": "5/min"},
 }
 
 # --- Netacess settings ---
@@ -158,4 +158,9 @@ EMAIL_PORT = int(env("EMAIL_PORT", "587"))
 EMAIL_HOST_USER = env("EMAIL_HOST_USER")
 EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD")
 EMAIL_USE_TLS = env("EMAIL_USE_TLS", "1") == "1"
+EMAIL_USE_SSL = env("EMAIL_USE_SSL", "False").strip().lower() in ("true", "1", "yes")
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", "Netacess <alerts@netacess.local>")
+if not DEBUG and EMAIL_BACKEND == "django.core.mail.backends.console.EmailBackend":
+    raise ImproperlyConfigured(
+        "Production cannot use the console email backend; configure a real EMAIL_BACKEND and delivery provider"
+    )

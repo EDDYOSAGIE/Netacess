@@ -21,11 +21,32 @@ export default function Landing() {
       <main className="wrap">
         <section className="hero">
           <div style={{ flex: "1 1 420px", display: "flex", flexDirection: "column", gap: 24 }}>
-             <h1>Fiber bandwidth you can buy in minutes</h1>
-            <p className="lead">Choose a plan, pay securely, and get your NetAccess access code right after payment. Check how many days you have left from your profile.</p>
-            <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+            <div className="mobile-home-art" aria-hidden="true">
+              <svg viewBox="0 0 520 340" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <circle cx="260" cy="170" r="92" stroke="rgba(255,255,255,.12)" strokeWidth="3" />
+                <circle cx="260" cy="170" r="132" stroke="rgba(255,255,255,.1)" strokeWidth="3" />
+                <path d="M52 92C150 92 178 182 260 182" stroke="#55C8E8" strokeWidth="5" strokeLinecap="round" />
+                <path d="M260 182C340 182 370 86 468 86" stroke="#F1A044" strokeWidth="5" strokeLinecap="round" />
+                <path d="M52 250C150 250 178 160 260 160" stroke="#F1A044" strokeWidth="5" strokeLinecap="round" />
+                <path d="M260 160C340 160 370 258 468 258" stroke="#55C8E8" strokeWidth="5" strokeLinecap="round" />
+                <circle cx="52" cy="92" r="10" fill="#55C8E8" />
+                <circle cx="468" cy="86" r="10" fill="#F1A044" />
+                <circle cx="260" cy="170" r="52" fill="white" />
+                <path d="M236 165C249 152 271 152 284 165M244 176C253 167 267 167 276 176M256 187C258 185 262 185 264 187" stroke="#1483AD" strokeWidth="7" strokeLinecap="round" />
+              </svg>
+            </div>
+            <h1 className="desktop-home-title">Fiber bandwidth you can buy in minutes</h1>
+            <h1 className="mobile-home-title">Fast fiber, bought in minutes</h1>
+            <p className="lead desktop-home-copy">Choose a plan, pay securely, and get your NetAccess access code right after payment. Check how many days you have left from your profile.</p>
+            <p className="lead mobile-home-copy">Pick a plan, pay securely and get your access code instantly.</p>
+            <div className="hero-actions" style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
               <a href="#plans" className="btn">See plans</a>
               <Link href="/profile" className="btn ghost">Open my profile</Link>
+            </div>
+            <div className="hero-mobile-actions">
+              <Link href="/signup" className="btn">Get started</Link>
+              <Link href="/login" className="btn ghost">I already have an account</Link>
+              <Link href="/how-it-works" className="hero-how-link">See how it works</Link>
             </div>
           </div>
           <div className="card" style={{ flex: "1 1 320px", maxWidth: 420, display: "flex", flexDirection: "column", gap: 16 }}>

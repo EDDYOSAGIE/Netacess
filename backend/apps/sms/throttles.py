@@ -14,13 +14,22 @@ class CacheUnavailable(APIException):
     default_code = "cache_unavailable"
 
 
+def get_client_ip(request):
+    forwarded_for = request.META.get("HTTP_X_FORWARDED_FOR", "")
+    if forwarded_for:
+        client_ip = forwarded_for.split(",", 1)[0].strip()
+        if client_ip:
+            return client_ip
+    return request.META.get("REMOTE_ADDR", "unknown")
+
+
 class OTPEmailIPThrottle(BaseThrottle):
     limits = ((60, 3), (3600, 10))
 
     def allow_request(self, request, view):
         email = str(request.data.get("email", "")).strip().lower()
         email_hash = hashlib.sha256(email.encode()).hexdigest()
-        ip = request.META.get("REMOTE_ADDR", "unknown")
+        ip = get_client_ip(request)
         keys = []
         try:
             for identity in (f"email:{email_hash}", f"ip:{ip}"):
@@ -41,7 +50,19 @@ class OTPEmailIPThrottle(BaseThrottle):
         except Exception as exc:
             log.error("OTP throttle cache unavailable (%s)", type(exc).__name__)
             raise CacheUnavailable() from None
+        request._otp_throttle_keys = [key for key, _ in keys]
         return True
+
+    @staticmethod
+    def refund(request):
+        for key in getattr(request, "_otp_throttle_keys", []):
+            try:
+                cache.decr(key)
+            except ValueError:
+                pass
+            except Exception as exc:
+                log.warning("OTP throttle refund failed (%s)", type(exc).__name__)
+        request._otp_throttle_keys = []
 
     def wait(self):
         return getattr(self, "wait_seconds", None)

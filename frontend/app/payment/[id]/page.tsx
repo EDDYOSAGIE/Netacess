@@ -47,7 +47,8 @@ export default function PaymentStatus() {
   return (
     <>
       <Header />
-      <main className="center">
+      <main className="center payment-status-page">
+        <button type="button" className="mobile-route-back" onClick={() => r.push("/profile")} aria-label="Back to profile">←</button>
         {!p && <div className="card" style={{ textAlign: "center" }}><div className="spinner" /><p className="lead" style={{ marginTop: 16 }}>Loading your payment…</p></div>}
 
         {p && (p.status === "PENDING" || p.status === "INITIATED") && (
@@ -64,11 +65,12 @@ export default function PaymentStatus() {
         )}
 
         {p?.status === "SUCCESSFUL" && (
-          <div className="card" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <div className="card payment-success-card" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <span className="payment-success-mark" aria-hidden="true">✓</span>
             <span className="pill ok" style={{ alignSelf: "flex-start" }}>Payment confirmed</span>
-            <h1 style={{ fontSize: 28, fontWeight: 800, letterSpacing: -.6 }}>You're all set</h1>
+            <h1 style={{ fontSize: 28, fontWeight: 800, letterSpacing: 0 }}>You're connected!</h1>
             <p className="lead" style={{ fontSize: 15 }}>We received {amount} via {prov}. Here is your Netacess access code.</p>
-            <div style={{ background: "var(--soft)", borderRadius: 16, padding: 20, display: "flex", flexDirection: "column", gap: 12 }}>
+            <div className="payment-code-panel" style={{ background: "var(--soft)", borderRadius: 16, padding: 20, display: "flex", flexDirection: "column", gap: 12 }}>
               <span className="hint" style={{ fontWeight: 600 }}>Your access code</span>
               <span className="code" data-testid="code">{p.access_code}</span>
               <button className="btn sm" style={{ alignSelf: "flex-start" }} onClick={copy}>{copied ? "Copied" : "Copy code"}</button>

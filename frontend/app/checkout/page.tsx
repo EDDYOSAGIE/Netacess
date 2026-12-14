@@ -61,9 +61,10 @@ function Checkout() {
   return (
     <>
       <Header />
-      <main className="center" style={{ maxWidth: 640 }}>
-        <h1 style={{ fontSize: 34, fontWeight: 800, letterSpacing: -1 }}>Checkout</h1>
-        <div className="card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <main className="center checkout-page" style={{ maxWidth: 640 }}>
+        <button type="button" className="mobile-route-back" onClick={() => r.back()} aria-label="Go back">←</button>
+        <h1 className="checkout-title" style={{ fontSize: 34, fontWeight: 800, letterSpacing: -1 }}>Review and pay</h1>
+        <div className="card checkout-plan-section" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           <b>Your plan</b>
           {plans.map((p) => (
             <button key={p.code} className={`opt ${code === p.code ? "on" : ""}`} onClick={() => setCode(p.code)}>
@@ -72,7 +73,7 @@ function Checkout() {
             </button>
           ))}
         </div>
-        <div className="card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <div className="card checkout-provider-section" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           <b>Pay with</b>
           {!avail.flutterwave && !avail.espees && <div className="alert warn"><div><b>Payments are paused</b>Please try again shortly.</div></div>}
           {avail.flutterwave && <button className={`opt ${provider === "flutterwave" ? "on" : ""}`} onClick={() => setProvider("flutterwave")}>
@@ -83,8 +84,9 @@ function Checkout() {
             {!avail.espees && <span className="pill warn">Available soon</span>}
           </button>
         </div>
-        <div className="card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-          <div className="row"><span className="lead" style={{ fontSize: 16 }}>Total</span><div style={{ textAlign: "right" }}><b style={{ fontSize: 28, letterSpacing: -.5 }}>{amount || "…"}</b>{provider === "espees" && plan?.price_esp_ngn_kobo && <div className="hint">≈ {naira(plan.price_esp_ngn_kobo)}</div>}</div></div>
+        <div className="card checkout-total-section" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          {plan && <div className="checkout-summary"><div><span>Plan</span><b>{plan.name}</b></div><div><span>Duration</span><b>{plan.duration_days} days</b></div></div>}
+          <div className="row checkout-total"><span className="lead" style={{ fontSize: 16 }}>Total</span><div style={{ textAlign: "right" }}><b style={{ fontSize: 28, letterSpacing: -.5 }}>{amount || "…"}</b>{provider === "espees" && plan?.price_esp_ngn_kobo && <div className="hint">≈ {naira(plan.price_esp_ngn_kobo)}</div>}</div></div>
           {err && <div className="alert bad" role="alert"><div><b>{err.title}</b>{err.body}</div></div>}
           <button className="btn" onClick={pay} disabled={busy || !plan || !avail[provider]}>{busy ? "Opening payment page…" : `Pay ${amount}`}</button>
           <span className="hint" style={{ textAlign: "center" }}>You will get your access code as soon as the payment is confirmed.</span>

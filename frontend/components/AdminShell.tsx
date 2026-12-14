@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { api, ApiError, auth, naira } from "@/lib/api";
 import { Bell } from "./Bell";
 import { Logo } from "./Logo";
+import { ThemeToggle } from "./ThemeToggle";
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const r = useRouter();
@@ -39,7 +40,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           <button className="link" onClick={() => { auth.endSession(); window.location.assign("/"); }}>Log out</button>
         </div>
       </aside>
-      <main className="amain"><div style={{ display: "flex", justifyContent: "flex-end" }}><Bell /></div>{children}</main>
+      <main className="amain"><div className="admin-tools"><ThemeToggle /><Bell /></div>{children}</main>
     </div>
   );
 }

@@ -140,6 +140,25 @@ class SMSOTPTests(TestCase):
         self.assertNotIn("code", response.data)
         send_mail.assert_called_once()
 
+    @patch("apps.accounts.email_otp.send_mail", side_effect=[
+        RuntimeError("mail unavailable"),
+        RuntimeError("mail unavailable"),
+        RuntimeError("mail unavailable"),
+        None,
+    ])
+    def test_failed_email_delivery_does_not_consume_send_throttle(self, send_mail):
+        for index in range(3):
+            response = self.client.post("/api/auth/otp/send", {
+                "phone": f"0801234567{index}", "email": f"mail-fail-{index}@example.com", "purpose": "signup",
+            }, format="json")
+            self.assertEqual(response.status_code, 502)
+
+        response = self.client.post("/api/auth/otp/send", {
+            "phone": "08012345679", "email": "mail-success@example.com", "purpose": "signup",
+        }, format="json")
+        self.assertEqual(response.status_code, 200)
+        send_mail.assert_called()
+
     @override_settings(USE_REDIS=False)
     @patch("apps.sms.tasks.get_provider", side_effect=SMSError("provider down"))
     @patch("apps.sms.tasks.send_sms_task.retry")
@@ -232,6 +251,14 @@ class SMSOTPTests(TestCase):
             "phone": "08012345679", "email": "signup4@example.com", "purpose": "signup",
         }, format="json")
         self.assertEqual(response.status_code, 429)
+
+    def test_send_throttle_uses_forwarded_client_ip(self):
+        cache.clear()
+        for index in range(3):
+            response = self.client.post("/api/auth/otp/send", {
+                "phone": f"0801234567{index}", "email": f"forwarded{index}@example.com", "purpose": "signup",
+            }, format="json", HTTP_X_FORWARDED_FOR=f"198.51.100.{index + 1}, 10.0.0.1")
+            self.assertEqual(response.status_code, 200)
 
     @patch("apps.sms.throttles.cache.get", side_effect=RuntimeError("cache unavailable"))
     def test_otp_send_returns_503_when_throttle_cache_is_unavailable(self, cache_get):

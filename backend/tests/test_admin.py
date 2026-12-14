@@ -168,3 +168,47 @@ class PreferenceTests(TestCase):
         self.assertEqual(r.data["preferred_provider"], "espees")
         self.assertEqual(c.patch("/api/me", {"preferred_provider": "paypal"}, format="json").status_code, 400)
         self.assertFalse(c.get("/api/me").data["is_staff"])
+
+
+@override_settings(CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}})
+class StaffPasswordLoginTests(TestCase):
+    def setUp(self):
+        cache.clear()
+
+    def test_staff_password_issues_bearer_token(self):
+        staff = User.objects.create_user("+2348060000010", is_staff=True)
+        staff.set_password("temporary-admin-pass-2026")
+        staff.save(update_fields=["password"])
+
+        response = APIClient().post(
+            "/api/auth/staff/login", {"password": "temporary-admin-pass-2026"}, format="json"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(AuthToken.objects.filter(user=staff).exists())
+        self.assertTrue(response.data["user"]["is_staff"])
+
+    def test_customer_password_cannot_authenticate_as_staff(self):
+        customer = User.objects.create_user("+2348060000011")
+        customer.set_password("temporary-admin-pass-2026")
+        customer.save(update_fields=["password"])
+
+        response = APIClient().post(
+            "/api/auth/staff/login", {"password": "temporary-admin-pass-2026"}, format="json"
+        )
+
+        self.assertEqual(response.status_code, 401)
+        self.assertFalse(AuthToken.objects.exists())
+
+    def test_shared_password_across_staff_fails_closed(self):
+        for phone in ("+2348060000012", "+2348060000013"):
+            staff = User.objects.create_user(phone, is_staff=True)
+            staff.set_password("temporary-admin-pass-2026")
+            staff.save(update_fields=["password"])
+
+        response = APIClient().post(
+            "/api/auth/staff/login", {"password": "temporary-admin-pass-2026"}, format="json"
+        )
+
+        self.assertEqual(response.status_code, 401)
+        self.assertFalse(AuthToken.objects.exists())

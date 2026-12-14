@@ -1,10 +1,12 @@
 import logging
 
 from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.db import transaction
 from rest_framework import serializers, status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.accounts.email_otp import EmailOTPError, send_email_otp, verify_email_otp
@@ -51,10 +53,20 @@ class OTPVerifySerializer(OTPDataSerializer):
         return attrs
 
 
+class StaffPasswordLoginSerializer(serializers.Serializer):
+    password = serializers.CharField(write_only=True, trim_whitespace=False, max_length=128)
+
+
 class OTPSendView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
     throttle_classes = [OTPEmailIPThrottle]
+
+    def handle_exception(self, exc):
+        response = super().handle_exception(exc)
+        if response.status_code == status.HTTP_400_BAD_REQUEST:
+            OTPEmailIPThrottle.refund(self.request)
+        return response
 
     def post(self, request):
         serializer = OTPDataSerializer(data=request.data)
@@ -86,13 +98,40 @@ class OTPSendView(APIView):
         try:
             send_email_otp(data["email"], data["purpose"])
         except EmailOTPError as exc:
+            OTPEmailIPThrottle.refund(request)
             code = status.HTTP_429_TOO_MANY_REQUESTS if exc.code == "too_soon" else status.HTTP_502_BAD_GATEWAY
             return Response({"error": exc.code, "message": exc.message}, status=code)
         except Exception as exc:
+            OTPEmailIPThrottle.refund(request)
             log.error("OTP request infrastructure unavailable (%s)", type(exc).__name__)
             raise CacheUnavailable() from None
         return Response({"sent": True, "expires_in": settings.OTP_TTL_SECONDS,
                          "resend_after": settings.OTP_RESEND_SECONDS}, status=status.HTTP_200_OK)
+
+
+class StaffPasswordLoginView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "staff_login"
+
+    def post(self, request):
+        serializer = StaffPasswordLoginSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        password = serializer.validated_data["password"]
+        staff_users = get_user_model().objects.filter(is_staff=True, is_active=True)
+        matches = [user for user in staff_users.iterator() if user.check_password(password)]
+        if len(matches) != 1:
+            return Response(
+                {"error": "invalid_staff_credentials", "message": "Password is not valid for a unique staff account."},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+        user = matches[0]
+        return Response({
+            "verified": True,
+            "token": AuthToken.issue(user),
+            "user": {"id": str(user.id), "phone": user.phone, "full_name": user.full_name, "is_staff": True},
+        })
 
 
 class OTPVerifyView(APIView):

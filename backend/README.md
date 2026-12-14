@@ -42,7 +42,7 @@ Set `USE_REDIS=false` to use Django's shared `DatabaseCache` and run tasks inlin
 
 ## Admin
 Staff are ordinary users with `is_staff` and a configured email address. `python manage.py createsuperuser` prompts for phone, email, and password. Staff sign in with the email OTP. An Admin button appears in the profile and opens `/admin` on the frontend.
-For controlled demo accounts, use `python manage.py provision_demo_staff <+234...> ... --emails <staff1@example.com> ...` after deployment; supply one email per phone in the same order. This is data provisioning, not a schema migration. See the repository `DEPLOYMENT.md` for the Render procedure.
+For controlled staff accounts, use `python manage.py provision_demo_staff <+234...> ...` after deployment; optional contact emails can be supplied with `--emails`. Set a unique password for each staff phone with Django's `changepassword` command. This is data provisioning, not a schema migration. See the repository `DEPLOYMENT.md` for the Render procedure.
 The admin screen shows the review queue, all payments with a timeline, provider on/off switches and the audit log.
 Approve, fail, refund and provider switches all require a written reason, saved to the audit log with the staff member's name.
 Django's own admin at /admin on the backend (port 8000) is still available for raw data.

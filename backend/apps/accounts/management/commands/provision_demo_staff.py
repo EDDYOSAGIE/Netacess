@@ -23,26 +23,27 @@ class Command(BaseCommand):
         parser.add_argument(
             "--emails",
             nargs="+",
-            required=True,
-            help="One unique sign-in email address per phone, in the same order.",
+            help="Optional contact emails, one per phone, in the same order.",
         )
 
     def handle(self, *args, **options):
         phones = options["phones"]
-        emails = [email.strip().lower() for email in options["emails"]]
+        emails = [email.strip().lower() for email in (options.get("emails") or [""] * len(phones))]
         if any(not PHONE_PATTERN.fullmatch(phone) for phone in phones):
             raise CommandError("Every phone must be in E.164 Nigerian format: +234 followed by 10 digits.")
         if len(emails) != len(phones):
             raise CommandError("Provide exactly one email address for each phone number.")
         try:
             for email in emails:
-                validate_email(email)
+                if email:
+                    validate_email(email)
         except ValidationError:
-            raise CommandError("Every staff account needs a valid email address.") from None
+            raise CommandError("Every supplied contact email must be valid.") from None
         if len(set(phones)) != len(phones):
             raise CommandError("Phone numbers must be unique.")
-        if len(set(emails)) != len(emails):
-            raise CommandError("Email addresses must be unique.")
+        supplied_emails = [email for email in emails if email]
+        if len(set(supplied_emails)) != len(supplied_emails):
+            raise CommandError("Contact email addresses must be unique.")
 
         existing = {user.phone: user for user in User.objects.filter(phone__in=phones)}
         conflicts = [phone for phone, user in existing.items() if not user.is_staff]
@@ -52,7 +53,7 @@ class Command(BaseCommand):
                 + ", ".join(conflicts)
             )
         for phone, email in zip(phones, emails):
-            if User.objects.filter(email__iexact=email).exclude(phone=phone).exists():
+            if email and User.objects.filter(email__iexact=email).exclude(phone=phone).exists():
                 raise CommandError(f"Email {email} already belongs to another account; no changes were made.")
 
         created = []
@@ -62,7 +63,7 @@ class Command(BaseCommand):
                 user = existing.get(phone)
                 if user:
                     already_staff.append(phone)
-                    if user.email != email:
+                    if email and user.email != email:
                         user.email = email
                         user.save(update_fields=["email"])
                     continue
@@ -80,4 +81,6 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(f"Created {len(created)} staff account(s)."))
         if already_staff:
             self.stdout.write(f"Already staff: {', '.join(already_staff)}")
-        self.stdout.write("Staff sign-in emails: " + ",".join(emails))
+        if supplied_emails:
+            self.stdout.write("Contact emails: " + ",".join(supplied_emails))
+        self.stdout.write("Set a unique password for each staff account with: python manage.py changepassword <PHONE>")

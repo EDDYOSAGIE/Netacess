@@ -53,15 +53,23 @@ Generate the Fernet value locally with `python -c "from cryptography.fernet impo
 
 ### Create a Demo Staff Account
 
-Staff use the same email OTP login as customers; there is no separate admin OTP. Have an inbox available for each staff account. The phone number remains required for receiving payment access codes by SMS.
+Staff sign in with a password only. The phone number remains the account identifier and is required for receiving payment access codes by SMS; a contact email is optional and is not used to sign in.
 
 After deploying the current code, open the Render API service's **Shell** (working directory `backend`) and provision the five demo staff accounts with:
 
 ```sh
-python manage.py provision_demo_staff PHONE_1 PHONE_2 PHONE_3 PHONE_4 PHONE_5 --emails EMAIL_1 EMAIL_2 EMAIL_3 EMAIL_4 EMAIL_5
+python manage.py provision_demo_staff PHONE_1 PHONE_2 PHONE_3 PHONE_4 PHONE_5
 ```
 
-Replace each `PHONE_n` with one exact number in `+234` plus 10-digit format and each `EMAIL_n` with that staff member's unique email address, in matching order. The command creates active staff accounts without Django superuser privileges and is safe to rerun; it updates emails on existing staff accounts. This provisions database rows; **it is not a migration**, and no new migration is needed. If a number or email already belongs to a non-staff/other account, the command stops without changing accounts.
+Replace each `PHONE_n` with one exact number in `+234` plus 10-digit format. The command creates active staff accounts without Django superuser privileges and is safe to rerun; optional contact emails can be added with `--emails EMAIL_1 EMAIL_2 ...`. This provisions database rows; **it is not a migration**, and no new migration is needed. If a number or supplied email already belongs to a non-staff/other account, the command stops without changing accounts.
+
+Set a distinct password on each staff account. Run this once per phone; Django stores only its password hash:
+
+```sh
+python manage.py changepassword PHONE_1
+```
+
+Enter the password at the prompt rather than putting it in a command, source file, or deployment manifest. Because sign-in uses only the password, every active staff account must have a different password; shared passwords are rejected as ambiguous. Treat any temporary password as temporary and rotate it before production use.
 
 In the Render API service's **Shell** (working directory `backend`), create a staff account:
 
@@ -69,7 +77,7 @@ In the Render API service's **Shell** (working directory `backend`), create a st
 python manage.py createsuperuser
 ```
 
-Enter the staff phone, email, and a strong password when prompted. Website staff sign-in uses the email OTP; the password is required for the Django superuser account but is not entered in the website OTP flow.
+Enter the staff phone and a strong password when prompted. Use `changepassword PHONE` to change it later. The same password-only website sign-in applies to superusers and staff accounts.
 
 If that phone already has a normal user account, do not create a duplicate. Promote the existing account in Render Shell instead, replacing the example phone with the exact account phone:
 
@@ -77,7 +85,7 @@ If that phone already has a normal user account, do not create a duplicate. Prom
 python manage.py shell -c "from apps.accounts.models import User; u = User.objects.get(phone='+2348012345678'); u.is_staff = True; u.is_superuser = True; u.is_active = True; u.save(update_fields=['is_staff', 'is_superuser', 'is_active'])"
 ```
 
-Then open `https://<your-vercel-domain>/admin`. It redirects you to `/staff-login`; enter the staff email and use the code delivered to that inbox. After login, the app returns staff accounts to `/admin`. A regular customer account is redirected to `/profile`, so verify `is_staff` is enabled if you cannot enter the staff page.
+Then open `https://<your-vercel-domain>/admin`. It redirects you to `/staff-login`; enter the unique password for that staff account. After login, the app returns staff accounts to `/admin`. A regular customer account cannot use the staff sign-in endpoint.
 
 ### Email OTP Is Not Received
 
