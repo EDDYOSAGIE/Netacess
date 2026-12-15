@@ -3,40 +3,38 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import Link from "next/link";
 import { Header } from "@/components/Header";
-import { Steps } from "@/components/Steps";
+import { PasswordInput } from "@/components/PasswordInput";
 import { PhoneNumberField, toE164PhoneNumber } from "@/components/PhoneNumberField";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, auth } from "@/lib/api";
 import type { CountryCode } from "libphonenumber-js";
 
 export default function Signup() {
   const r = useRouter();
-  const [f, setF] = useState({ full_name: "", phone: "", email: "" });
+  const [f, setF] = useState({ full_name: "", phone: "", email: "", password: "", password_confirm: "" });
   const [country, setCountry] = useState<CountryCode>("NG");
   const [policiesAccepted, setPoliciesAccepted] = useState(false);
   const [err, setErr] = useState("");
-  const [emailExists, setEmailExists] = useState(false);
   const [busy, setBusy] = useState(false);
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setErr("");
-    setEmailExists(false);
     const phone = toE164PhoneNumber(f.phone, country);
     if (!phone) return setErr("Enter a valid phone number for the selected country.");
+    if (f.password !== f.password_confirm) return setErr("Passwords do not match.");
     setBusy(true);
     try {
-      await api("/api/auth/otp/send", { body: { phone, email: f.email, purpose: "signup" } });
-      sessionStorage.setItem("netacess_signup", JSON.stringify({
-        full_name: f.full_name,
-        phone,
-        email: f.email,
-        mode: "signup",
-        policies_accepted: policiesAccepted,
-      }));
-      r.push("/signup/verify");
+      const result = await api<{ token: string }>("/api/auth/signup", {
+        body: { ...f, phone, policies_accepted: policiesAccepted },
+      });
+      auth.set(result.token);
+      sessionStorage.removeItem("netacess_signup");
+      const next = sessionStorage.getItem("netacess_next");
+      sessionStorage.removeItem("netacess_next");
+      const safeNext = next?.startsWith("/") && !next.startsWith("//") ? next : null;
+      r.replace(safeNext || "/#plans");
     } catch (x) {
-      setEmailExists(x instanceof ApiError && x.code === "email_in_use");
       setErr(x instanceof ApiError ? x.message : "Something went wrong");
     } finally { setBusy(false); }
   }
@@ -47,22 +45,23 @@ export default function Signup() {
       <div className="authwrap mobile-auth-page mobile-signup-page">
         <div className="authintro">
           <button type="button" className="mobile-auth-back" onClick={() => r.back()} aria-label="Go back">←</button>
-          <span className="profile-eyebrow">STEP 1 OF 3 · YOUR DETAILS</span>
+          <span className="profile-eyebrow">YOUR ACCOUNT</span>
           <h1>Create your account</h1>
-          <p className="lead">No passwords to remember. We email you a 6-digit code.</p>
-          <Steps at={1} />
+          <p className="lead">Use your email and password to sign in. Email codes are only used for password recovery.</p>
         </div>
         <form className="card authcard mobile-auth-card" onSubmit={submit}>
           <h2 className="mobile-form-heading">Your details</h2>
           <div className="field"><label htmlFor="n">Full name</label><input id="n" required value={f.full_name} onChange={set("full_name")} /></div>
-          <div className="field"><label htmlFor="p">Phone number</label><PhoneNumberField value={f.phone} country={country} onValueChange={(phone) => setF({ ...f, phone })} onCountryChange={setCountry} /><span className="hint">Choose your country code. We send the code to this number by SMS.</span></div>
-          <div className="field"><label htmlFor="e">Email</label><input id="e" type="email" autoComplete="email" required placeholder="you@example.com" value={f.email} onChange={set("email")} /><span className="hint">Your verification code will be sent here. Payment access codes will be sent to your phone.</span></div>
+          <div className="field"><label htmlFor="p">Phone number</label><PhoneNumberField value={f.phone} country={country} onValueChange={(phone) => setF({ ...f, phone })} onCountryChange={setCountry} /><span className="hint">Payment access codes will be sent to this number.</span></div>
+          <div className="field"><label htmlFor="e">Email</label><input id="e" type="email" autoComplete="email" required placeholder="you@example.com" value={f.email} onChange={set("email")} /><span className="hint">Used to sign in and recover your password.</span></div>
+          <div className="field"><label htmlFor="password">Password</label><PasswordInput id="password" autoComplete="new-password" minLength={8} required value={f.password} onChange={set("password")} /></div>
+          <div className="field"><label htmlFor="password-confirm">Confirm password</label><PasswordInput id="password-confirm" autoComplete="new-password" minLength={8} required value={f.password_confirm} onChange={set("password_confirm")} /></div>
           <label className="consent-field" htmlFor="policies">
             <input id="policies" type="checkbox" required checked={policiesAccepted} onChange={(e) => setPoliciesAccepted(e.target.checked)} />
             <span>I agree to the <Link href="/terms" target="_blank">Terms of Service</Link> and acknowledge the <Link href="/privacy" target="_blank">Privacy Notice</Link>.</span>
           </label>
-          {err && <div className="alert bad" role="alert"><div>{err}{emailExists && <> <Link href="/login" className="alert-action">Log in instead</Link></>}</div></div>}
-          <button className="btn" disabled={busy}>{busy ? "Sending…" : "Send me a code"}</button>
+          {err && <div className="alert bad" role="alert"><div>{err}</div></div>}
+          <button className="btn" disabled={busy}>{busy ? "Creating account…" : "Create account"}</button>
           <span className="hint mobile-policy-note" style={{ textAlign: "center" }}>Draft policies require review before launch.</span>
           <span className="mobile-auth-switch">Have an account? <Link href="/login">Log in</Link></span>
         </form>

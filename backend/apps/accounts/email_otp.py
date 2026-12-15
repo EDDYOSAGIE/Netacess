@@ -4,6 +4,7 @@ import secrets
 import uuid
 from datetime import timedelta
 
+import requests
 from django.conf import settings
 from django.core.cache import cache
 from django.core.mail import send_mail
@@ -32,6 +33,28 @@ def _code_hash(email, purpose, code):
     return hmac.new(settings.SECRET_KEY.encode(), value, hashlib.sha256).hexdigest()
 
 
+def _send_email(subject, body, recipient):
+    if settings.EMAIL_PROVIDER == "resend":
+        response = requests.post(
+            "https://api.resend.com/emails",
+            headers={
+                "Authorization": f"Bearer {settings.RESEND_API_KEY}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "from": settings.DEFAULT_FROM_EMAIL,
+                "to": [recipient],
+                "subject": subject,
+                "text": body,
+            },
+            timeout=15,
+        )
+        response.raise_for_status()
+        return
+
+    send_mail(subject, body, settings.DEFAULT_FROM_EMAIL, [recipient], fail_silently=False)
+
+
 def send_email_otp(email, purpose):
     if not cache.add(_cooldown_key(email, purpose), 1, timeout=settings.OTP_RESEND_SECONDS):
         raise EmailOTPError("too_soon", "Wait a minute before asking for another code.")
@@ -44,12 +67,11 @@ def send_email_otp(email, purpose):
         "expires_at": expires_at.timestamp(),
     }, timeout=settings.OTP_TTL_SECONDS)
     try:
-        send_mail(
-            "Your Netacess verification code",
-            f"Your Netacess verification code is {code}. It expires in 5 minutes. Do not share it.",
-            settings.DEFAULT_FROM_EMAIL,
-            [email],
-            fail_silently=False,
+        purpose_label = "password reset" if purpose == "reset" else "verification"
+        _send_email(
+            f"Your Netacess {purpose_label} code",
+            f"Your Netacess {purpose_label} code is {code}. It expires in 5 minutes. Do not share it.",
+            email,
         )
     except Exception:
         cache.delete(_key(email, purpose))

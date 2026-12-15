@@ -148,20 +148,12 @@ class ApiTests(TestCase):
         self.c = APIClient()
 
     def login(self):
-        from django.core import mail
-        with patch("apps.sms.otp.send_sms_task.delay") as sms:
-            sent = self.c.post("/api/auth/otp/send", {
-                "phone": "08012345678", "email": "customer@example.com", "purpose": "signup",
-            }, format="json")
-            self.assertEqual(sent.status_code, 200, sent.data)
-            self.assertNotIn("code", sent.data)
-            self.assertFalse(sms.called)
-            code = re.search(r"code is (\d{6})", mail.outbox[-1].body).group(1)
-        r = self.c.post("/api/auth/otp/verify", {
-            "phone": "08012345678", "email": "customer@example.com", "purpose": "signup", "code": code,
-            "password": "valid-password-123", "policies_accepted": True,
+        r = self.c.post("/api/auth/signup", {
+            "phone": "08012345678", "email": "customer@example.com", "full_name": "Test Customer",
+            "password": "Valid-Passphrase-981!", "password_confirm": "Valid-Passphrase-981!",
+            "policies_accepted": True,
         }, format="json")
-        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.status_code, 201, r.data)
         self.c.credentials(HTTP_AUTHORIZATION="Bearer " + r.data["token"])
         return User.objects.get()
 

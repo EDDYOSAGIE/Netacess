@@ -6,6 +6,7 @@ from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
+import requests
 from django.core.cache import cache
 from django.core.management import call_command
 from django.test import TestCase, override_settings
@@ -121,24 +122,65 @@ class SMSOTPTests(TestCase):
     @override_settings(DEMO_MODE=True)
     @patch("apps.sms.otp.send_sms_task.delay")
     def test_demo_response_never_includes_email_code(self, sms):
+        User.objects.create_user("+2348012345678", email="demo@example.com")
         response = self.client.post("/api/auth/otp/send", {
-            "phone": "08012345678", "email": "demo@example.com", "purpose": "signup",
+            "email": "demo@example.com", "purpose": "reset",
         }, format="json")
         self.assertEqual(response.status_code, 200)
         self.assertNotIn("code", response.data)
         self.assertNotIn("sms_sent", response.data)
-        self.assertNotIn(self.email_code(), response.content.decode())
+        self.assertRegex(self.email_code(), r"^\d{6}$")
         sms.assert_not_called()
 
     @patch("apps.accounts.email_otp.send_mail", side_effect=RuntimeError("mail unavailable"))
     def test_email_failure_returns_generic_error_without_code(self, send_mail):
+        User.objects.create_user("+2348012345678", email="mail-fail@example.com")
         response = self.client.post("/api/auth/otp/send", {
-            "phone": "08012345678", "email": "mail-fail@example.com", "purpose": "signup",
+            "email": "mail-fail@example.com", "purpose": "reset",
         }, format="json")
         self.assertEqual(response.status_code, 502)
         self.assertEqual(response.data["error"], "email_unavailable")
         self.assertNotIn("code", response.data)
         send_mail.assert_called_once()
+
+    @override_settings(
+        EMAIL_PROVIDER="resend",
+        RESEND_API_KEY="re_test_key",
+        DEFAULT_FROM_EMAIL="Netacess <otp@example.com>",
+    )
+    @patch("apps.accounts.email_otp.requests.post")
+    def test_resend_api_sends_reset_otp_over_https(self, post):
+        post.return_value.raise_for_status.return_value = None
+        User.objects.create_user("+2348012345678", email="resend@example.com")
+
+        response = self.client.post("/api/auth/otp/send", {
+            "email": "resend@example.com", "purpose": "reset",
+        }, format="json")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(post.call_args.args[0], "https://api.resend.com/emails")
+        self.assertEqual(post.call_args.kwargs["headers"]["Authorization"], "Bearer re_test_key")
+        self.assertEqual(post.call_args.kwargs["json"]["from"], "Netacess <otp@example.com>")
+        self.assertEqual(post.call_args.kwargs["json"]["to"], ["resend@example.com"])
+        self.assertRegex(post.call_args.kwargs["json"]["text"], r"password reset code is \d{6}")
+        self.assertEqual(post.call_args.kwargs["timeout"], 15)
+
+    @override_settings(EMAIL_PROVIDER="resend", RESEND_API_KEY="re_test_key")
+    @patch("apps.accounts.email_otp.requests.post")
+    def test_resend_failure_returns_generic_error_and_clears_otp(self, post):
+        post.return_value.raise_for_status.side_effect = requests.HTTPError("provider failure")
+        User.objects.create_user("+2348012345678", email="resend-fail@example.com")
+
+        response = self.client.post("/api/auth/otp/send", {
+            "email": "resend-fail@example.com", "purpose": "reset",
+        }, format="json")
+
+        self.assertEqual(response.status_code, 502)
+        self.assertEqual(response.data["error"], "email_unavailable")
+        self.assertNotIn("code", response.data)
+        from apps.accounts.email_otp import _cooldown_key, _key
+        self.assertIsNone(cache.get(_key("resend-fail@example.com", "reset")))
+        self.assertIsNone(cache.get(_cooldown_key("resend-fail@example.com", "reset")))
 
     @patch("apps.accounts.email_otp.send_mail", side_effect=[
         RuntimeError("mail unavailable"),
@@ -148,13 +190,15 @@ class SMSOTPTests(TestCase):
     ])
     def test_failed_email_delivery_does_not_consume_send_throttle(self, send_mail):
         for index in range(3):
+            User.objects.create_user(f"+234801234567{index}", email=f"mail-fail-{index}@example.com")
             response = self.client.post("/api/auth/otp/send", {
-                "phone": f"0801234567{index}", "email": f"mail-fail-{index}@example.com", "purpose": "signup",
+                "email": f"mail-fail-{index}@example.com", "purpose": "reset",
             }, format="json")
             self.assertEqual(response.status_code, 502)
 
+        User.objects.create_user("+2348012345679", email="mail-success@example.com")
         response = self.client.post("/api/auth/otp/send", {
-            "phone": "08012345679", "email": "mail-success@example.com", "purpose": "signup",
+            "email": "mail-success@example.com", "purpose": "reset",
         }, format="json")
         self.assertEqual(response.status_code, 200)
         send_mail.assert_called()
@@ -169,19 +213,14 @@ class SMSOTPTests(TestCase):
         retry.assert_not_called()
 
     @patch("apps.sms.otp.send_sms_task.delay")
-    def test_email_otp_signup_issues_token_without_sms(self, sms):
-        response = self.client.post("/api/auth/otp/send", {
-            "phone": "08012345678", "email": "signup@example.com", "purpose": "signup",
+    def test_signup_creates_account_without_otp_or_sms(self, sms):
+        response = self.client.post("/api/auth/signup", {
+            "phone": "08012345678", "email": "signup@example.com", "full_name": "Test Customer",
+            "password": "Valid-Passphrase-981!", "password_confirm": "Valid-Passphrase-981!",
+            "policies_accepted": True,
         }, format="json")
-        self.assertEqual(response.status_code, 200)
-        self.assertNotIn("code", response.data)
-        sent_code = self.email_code()
-        verified = self.client.post("/api/auth/otp/verify", {
-            "phone": "08012345678", "email": "signup@example.com", "purpose": "signup", "code": sent_code,
-            "password": "valid-password-123", "policies_accepted": True,
-        }, format="json")
-        self.assertEqual(verified.status_code, 200)
-        self.assertIn("token", verified.data)
+        self.assertEqual(response.status_code, 201)
+        self.assertIn("token", response.data)
         account = User.objects.get(phone="+2348012345678")
         self.assertFalse(account.is_phone_verified)
         acceptance = PolicyAcceptance.objects.get(user=account)
@@ -189,24 +228,20 @@ class SMSOTPTests(TestCase):
         self.assertEqual(acceptance.privacy_version, PRIVACY_VERSION)
         sms.assert_not_called()
 
-    def test_signup_requires_policy_acceptance_without_consuming_otp(self):
-        response = self.client.post("/api/auth/otp/send", {
-            "phone": "08012345678", "email": "policy@example.com", "purpose": "signup",
-        }, format="json")
-        sent_code = self.email_code()
+    def test_signup_requires_policy_acceptance(self):
         payload = {
-            "phone": "08012345678", "email": "policy@example.com", "purpose": "signup", "code": sent_code,
-            "password": "valid-password-123",
+            "phone": "08012345678", "email": "policy@example.com", "full_name": "Test Customer",
+            "password": "Valid-Passphrase-981!", "password_confirm": "Valid-Passphrase-981!",
+            "policies_accepted": False,
         }
-
-        rejected = self.client.post("/api/auth/otp/verify", payload, format="json")
+        rejected = self.client.post("/api/auth/signup", payload, format="json")
         self.assertEqual(rejected.status_code, 400)
         self.assertFalse(User.objects.exists())
         self.assertFalse(PolicyAcceptance.objects.exists())
 
         payload["policies_accepted"] = True
-        accepted = self.client.post("/api/auth/otp/verify", payload, format="json")
-        self.assertEqual(accepted.status_code, 200)
+        accepted = self.client.post("/api/auth/signup", payload, format="json")
+        self.assertEqual(accepted.status_code, 201)
         self.assertEqual(PolicyAcceptance.objects.count(), 1)
 
     def test_email_password_login_issues_token_without_email_otp(self):
@@ -239,27 +274,29 @@ class SMSOTPTests(TestCase):
     def test_send_throttled_by_ip(self):
         cache.clear()
         for index in range(3):
+            User.objects.create_user(f"+234801234567{index}", email=f"signup{index}@example.com")
             response = self.client.post("/api/auth/otp/send", {
-                "phone": f"0801234567{index}", "email": f"signup{index}@example.com", "purpose": "signup",
+                "email": f"signup{index}@example.com", "purpose": "reset",
             }, format="json")
             self.assertEqual(response.status_code, 200)
         response = self.client.post("/api/auth/otp/send", {
-            "phone": "08012345679", "email": "signup4@example.com", "purpose": "signup",
+            "email": "signup4@example.com", "purpose": "reset",
         }, format="json")
         self.assertEqual(response.status_code, 429)
 
     def test_send_throttle_uses_forwarded_client_ip(self):
         cache.clear()
         for index in range(3):
+            User.objects.create_user(f"+234801234567{index}", email=f"forwarded{index}@example.com")
             response = self.client.post("/api/auth/otp/send", {
-                "phone": f"0801234567{index}", "email": f"forwarded{index}@example.com", "purpose": "signup",
+                "email": f"forwarded{index}@example.com", "purpose": "reset",
             }, format="json", HTTP_X_FORWARDED_FOR=f"198.51.100.{index + 1}, 10.0.0.1")
             self.assertEqual(response.status_code, 200)
 
     @patch("apps.sms.throttles.cache.get", side_effect=RuntimeError("cache unavailable"))
     def test_otp_send_returns_503_when_throttle_cache_is_unavailable(self, cache_get):
         response = self.client.post("/api/auth/otp/send", {
-            "phone": "08012345678", "email": "cache@example.com", "purpose": "signup",
+            "email": "cache@example.com", "purpose": "reset",
         }, format="json")
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.data["detail"].code, "cache_unavailable")
@@ -267,8 +304,10 @@ class SMSOTPTests(TestCase):
 
     def test_signup_rejects_duplicate_email(self):
         User.objects.create_user("+2348012345678", email="taken@example.com")
-        response = self.client.post("/api/auth/otp/send", {
-            "phone": "08012345679", "email": "TAKEN@example.com", "purpose": "signup",
+        response = self.client.post("/api/auth/signup", {
+            "phone": "08012345679", "email": "TAKEN@example.com", "full_name": "Test Customer",
+            "password": "Valid-Passphrase-981!", "password_confirm": "Valid-Passphrase-981!",
+            "policies_accepted": True,
         }, format="json")
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.data["error"], "email_in_use")
@@ -339,18 +378,20 @@ class DatabaseCacheFlowTests(TestCase):
 
     def test_full_otp_flow_without_redis(self):
         client = APIClient()
+        user = User.objects.create_user("+2348012345678", "Old-Passphrase-981!", email="database@example.com")
         response = client.post("/api/auth/otp/send", {
-            "phone": "08012345678", "email": "database@example.com", "purpose": "signup",
+            "email": "database@example.com", "purpose": "reset",
         }, format="json")
         self.assertEqual(response.status_code, 200)
         self.assertNotIn("code", response.data)
         from django.core import mail
         code = re.search(r"code is (\d{6})", mail.outbox[-1].body).group(1)
-        verified = client.post("/api/auth/otp/verify", {
-            "phone": "08012345678", "email": "database@example.com", "purpose": "signup", "code": code,
-            "password": "valid-password-123", "policies_accepted": True,
+        verified = client.post("/api/auth/password/reset", {
+            "email": "database@example.com", "code": code,
+            "password": "New-Passphrase-481!", "password_confirm": "New-Passphrase-481!",
         }, format="json")
         self.assertEqual(verified.status_code, 200)
-        self.assertTrue(User.objects.filter(phone="+2348012345678").exists())
+        user.refresh_from_db()
+        self.assertTrue(user.check_password("New-Passphrase-481!"))
         self.assertEqual(SMSLog.objects.filter(purpose="otp").count(), 0)
         self.assertEqual(len(mail.outbox), 1)

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Header } from "@/components/Header";
+import { PasswordInput } from "@/components/PasswordInput";
 import { api, ApiError, auth } from "@/lib/api";
 
 export function LoginForm({ staffMode = false }: { staffMode?: boolean }) {
@@ -71,11 +72,12 @@ export function LoginForm({ staffMode = false }: { staffMode?: boolean }) {
               : "Enter your email and password to access your account."}
           </p>
           {staffMode ? (
-            <div className="field"><label htmlFor="staff-password">Password</label><input id="staff-password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></div>
+            <div className="field"><label htmlFor="staff-password">Password</label><PasswordInput id="staff-password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></div>
           ) : (
             <>
               <div className="field"><label htmlFor="login-email">Email</label><input id="login-email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" /></div>
-              <div className="field"><label htmlFor="login-password">Password</label><input id="login-password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></div>
+              <div className="field"><label htmlFor="login-password">Password</label><PasswordInput id="login-password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></div>
+              <div style={{ textAlign: "right", fontSize: 14 }}><Link href="/forgot-password" style={{ color: "var(--blue)", fontWeight: 700 }}>Forgot password?</Link></div>
             </>
           )}
           {err && <div className="alert bad" role="alert"><div>{err}</div></div>}

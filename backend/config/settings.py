@@ -160,7 +160,13 @@ EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD")
 EMAIL_USE_TLS = env("EMAIL_USE_TLS", "1") == "1"
 EMAIL_USE_SSL = env("EMAIL_USE_SSL", "False").strip().lower() in ("true", "1", "yes")
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", "Netacess <alerts@netacess.local>")
-if not DEBUG and EMAIL_BACKEND == "django.core.mail.backends.console.EmailBackend":
+EMAIL_PROVIDER = env("EMAIL_PROVIDER", "smtp").strip().lower()
+RESEND_API_KEY = env("RESEND_API_KEY")
+if EMAIL_PROVIDER not in {"smtp", "resend"}:
+    raise ImproperlyConfigured("EMAIL_PROVIDER must be either 'smtp' or 'resend'")
+if EMAIL_PROVIDER == "resend" and not RESEND_API_KEY:
+    raise ImproperlyConfigured("RESEND_API_KEY is required when EMAIL_PROVIDER=resend")
+if not DEBUG and EMAIL_PROVIDER == "smtp" and EMAIL_BACKEND == "django.core.mail.backends.console.EmailBackend":
     raise ImproperlyConfigured(
         "Production cannot use the console email backend; configure a real EMAIL_BACKEND and delivery provider"
     )

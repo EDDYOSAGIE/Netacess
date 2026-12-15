@@ -1,8 +1,10 @@
 import logging
 
 from django.conf import settings
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.contrib.auth import get_user_model
 from django.db import transaction
+from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers, status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -21,40 +23,125 @@ log = logging.getLogger(__name__)
 class OTPDataSerializer(serializers.Serializer):
     email = serializers.EmailField()
     phone = serializers.CharField(required=False, allow_blank=True, default="")
-    purpose = serializers.ChoiceField(choices=("signup", "reset", "phone_change"), required=False, default="signup")
+    purpose = serializers.ChoiceField(choices=("reset",), required=False, default="reset")
 
     def validate_email(self, value):
         return value.strip().lower()
 
     def validate(self, attrs):
-        if attrs["purpose"] == "signup" and not attrs.get("phone"):
-            raise serializers.ValidationError({"phone": "A phone number is required for payment code delivery."})
         return attrs
 
 
 class OTPVerifySerializer(OTPDataSerializer):
     code = serializers.RegexField(r"^\d{6}$")
-    full_name = serializers.CharField(required=False, allow_blank=True, default="")
-    email = serializers.EmailField(required=False, allow_blank=True, default="")
-    password = serializers.CharField(required=False, min_length=8, write_only=True)
-    policies_accepted = serializers.BooleanField(required=False, default=False)
+
+
+class SignupSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    phone = serializers.CharField()
+    full_name = serializers.CharField(max_length=120)
+    password = serializers.CharField(min_length=8, write_only=True, trim_whitespace=False)
+    password_confirm = serializers.CharField(min_length=8, write_only=True, trim_whitespace=False)
+    policies_accepted = serializers.BooleanField()
+
+    def validate_email(self, value):
+        return value.strip().lower()
 
     def validate(self, attrs):
-        if attrs["purpose"] == "signup":
-            errors = {}
-            if not attrs.get("policies_accepted"):
-                errors["policies_accepted"] = "You must agree to the Terms and acknowledge the Privacy Notice."
-            if not attrs.get("password"):
-                errors["password"] = "A password is required to create an account."
-            if not attrs.get("phone"):
-                errors["phone"] = "A phone number is required for payment code delivery."
-            if errors:
-                raise serializers.ValidationError(errors)
+        if attrs["password"] != attrs["password_confirm"]:
+            raise serializers.ValidationError({"password_confirm": "Passwords do not match."})
+        if not attrs["policies_accepted"]:
+            raise serializers.ValidationError({"policies_accepted": "You must accept the Terms and Privacy Notice."})
+        try:
+            validate_password(attrs["password"])
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError({"password": exc.messages}) from None
+
+        from .providers import SMSError, normalize_ng
+        try:
+            attrs["phone"] = "+" + normalize_ng(attrs["phone"])
+        except SMSError:
+            raise serializers.ValidationError({"phone": "Enter a valid phone number."}) from None
+        return attrs
+
+
+class PasswordResetSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    code = serializers.RegexField(r"^\d{6}$")
+    password = serializers.CharField(min_length=8, write_only=True, trim_whitespace=False)
+    password_confirm = serializers.CharField(min_length=8, write_only=True, trim_whitespace=False)
+
+    def validate_email(self, value):
+        return value.strip().lower()
+
+    def validate(self, attrs):
+        if attrs["password"] != attrs["password_confirm"]:
+            raise serializers.ValidationError({"password_confirm": "Passwords do not match."})
+        try:
+            validate_password(attrs["password"])
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError({"password": exc.messages}) from None
         return attrs
 
 
 class StaffPasswordLoginSerializer(serializers.Serializer):
     password = serializers.CharField(write_only=True, trim_whitespace=False, max_length=128)
+
+
+class SignupView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [OTPEmailIPThrottle]
+
+    def post(self, request):
+        serializer = SignupSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        with transaction.atomic():
+            if User.objects.filter(email__iexact=data["email"]).exists():
+                return Response({"error": "email_in_use", "message": "An account already uses this email."}, status=400)
+            if User.objects.filter(phone=data["phone"]).exists():
+                return Response({"error": "phone_in_use", "message": "An account already uses this phone number."}, status=400)
+            user = User.objects.create_user(
+                data["phone"], data["password"], full_name=data["full_name"], email=data["email"],
+            )
+            PolicyAcceptance.objects.create(
+                user=user,
+                terms_version=TERMS_VERSION,
+                privacy_version=PRIVACY_VERSION,
+            )
+            token = AuthToken.issue(user)
+        return Response({"token": token, "user": {
+            "id": str(user.id), "phone": user.phone, "full_name": user.full_name, "is_staff": user.is_staff,
+        }}, status=status.HTTP_201_CREATED)
+
+
+class PasswordResetView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [OTPEmailIPThrottle]
+
+    def post(self, request):
+        serializer = PasswordResetSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        if not User.objects.filter(email__iexact=data["email"], is_active=True).exists():
+            return Response({"sent": True, "expires_in": settings.OTP_TTL_SECONDS,
+                             "resend_after": settings.OTP_RESEND_SECONDS}, status=status.HTTP_200_OK)
+        try:
+            verify_email_otp(data["email"], "reset", data["code"])
+        except EmailOTPError:
+            return Response({"error": "invalid_code", "message": "The code is invalid or expired."}, status=400)
+
+        with transaction.atomic():
+            matches = User.objects.filter(email__iexact=data["email"], is_active=True)
+            if matches.count() != 1:
+                return Response({"error": "invalid_code", "message": "The code is invalid or expired."}, status=400)
+            user = matches.first()
+            user.set_password(data["password"])
+            user.save(update_fields=["password"])
+            AuthToken.objects.filter(user=user).delete()
+        return Response({"reset": True})
 
 
 class PasswordLoginSerializer(serializers.Serializer):
@@ -80,17 +167,6 @@ class OTPSendView(APIView):
         serializer = OTPDataSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        if data["purpose"] == "signup":
-            if User.objects.filter(email__iexact=data["email"]).exists():
-                return Response({"error": "email_in_use", "message": "An account already uses this email."}, status=400)
-            if data.get("phone"):
-                from .providers import SMSError, normalize_ng
-                try:
-                    phone = "+" + normalize_ng(data["phone"])
-                except SMSError:
-                    return Response({"error": "invalid_phone", "message": "Enter a valid phone number."}, status=400)
-                if User.objects.filter(phone=phone).exists():
-                    return Response({"error": "phone_in_use", "message": "An account already uses this phone number."}, status=400)
         try:
             send_email_otp(data["email"], data["purpose"])
         except EmailOTPError as exc:
@@ -170,27 +246,5 @@ class OTPVerifyView(APIView):
             verify_email_otp(data["email"], data["purpose"], data["code"])
         except EmailOTPError:
             return Response({"error": "invalid_code", "message": "The code is invalid or expired."}, status=400)
-
-        if data["purpose"] == "signup":
-            from .providers import SMSError, normalize_ng
-            try:
-                e164 = "+" + normalize_ng(data["phone"])
-            except SMSError:
-                return Response({"error": "invalid_phone", "message": "Enter a valid phone number."}, status=400)
-            with transaction.atomic():
-                if User.objects.filter(email__iexact=data["email"]).exists() or User.objects.filter(phone=e164).exists():
-                    return Response({"error": "account_exists", "message": "An account already uses this email or phone."}, status=400)
-                user = User.objects.create_user(
-                    e164, data["password"], full_name=data["full_name"], email=data["email"],
-                )
-                PolicyAcceptance.objects.create(
-                    user=user,
-                    terms_version=TERMS_VERSION,
-                    privacy_version=PRIVACY_VERSION,
-                )
-                token = AuthToken.issue(user)
-            return Response({"verified": True, "token": token, "user": {
-                "id": str(user.id), "phone": user.phone, "full_name": user.full_name,
-            }})
         return Response({"verified": True})
 

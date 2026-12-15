@@ -37,19 +37,39 @@ The Blueprint sets the non-secret defaults and generates `DJANGO_SECRET_KEY`. Co
 | `USE_REDIS` | `false` for the simplest demo; set `true` only after configuring Redis as below |
 | `DEMO_MODE` | `true` for the controlled demo |
 | `SMS_PROVIDER` | `console` for local/demo only; configure `termii` and its credentials for actual post-payment SMS |
-| `EMAIL_BACKEND` | `django.core.mail.backends.smtp.EmailBackend` |
-| `EMAIL_HOST` | Your SMTP provider hostname |
-| `EMAIL_PORT` | `587` for SMTP submission |
-| `EMAIL_HOST_USER` | SMTP username |
-| `EMAIL_HOST_PASSWORD` | SMTP password or provider token; keep secret |
-| `EMAIL_USE_TLS` | `true` |
-| `DEFAULT_FROM_EMAIL` | Verified sender address, e.g. `Netacess <no-reply@example.com>` |
+| `EMAIL_PROVIDER` | `resend` on Render Free; use `smtp` for Gmail SMTP on paid Render compute |
+| `RESEND_API_KEY` | Resend API key; required only when `EMAIL_PROVIDER=resend`, keep secret |
+| `DEFAULT_FROM_EMAIL` | Sender verified by the selected provider, e.g. `Netacess <no-reply@your-domain.com>` |
+| `EMAIL_BACKEND` | `django.core.mail.backends.smtp.EmailBackend` when `EMAIL_PROVIDER=smtp` |
+| `EMAIL_HOST` | SMTP hostname when using `smtp`, e.g. `smtp.gmail.com` |
+| `EMAIL_PORT` | SMTP port when using `smtp`, usually `587` |
+| `EMAIL_HOST_USER` | SMTP username when using `smtp` |
+| `EMAIL_HOST_PASSWORD` | SMTP password or provider token when using `smtp`; keep secret |
+| `EMAIL_USE_TLS` | `true` for SMTP submission on port `587` |
 | `ACCESS_CODE_ENC_KEY` | A generated Fernet key; keep stable or stored access codes cannot be decrypted |
 | `FLUTTERWAVE_SECRET_KEY` | Flutterwave **test** secret key |
 | `FLUTTERWAVE_WEBHOOK_HASH` | Flutterwave **test** webhook hash |
 | `FRONTEND_URL` | Exact Vercel origin, e.g. `https://netacess-demo.vercel.app`, no trailing slash |
 
-Generate the Fernet value locally with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Enter the result directly into Render; do not commit it. Signup and sign-in codes are emailed and are never returned by the API or shown on the website. SMTP must be configured for users to receive them. Configure the Flutterwave test webhook URL as `https://<render-service>.onrender.com/api/webhooks/flutterwave`.
+Generate the Fernet value locally with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Enter the result directly into Render; do not commit it. Signup codes are emailed and are never returned by the API or shown on the website. Configure the Flutterwave test webhook URL as `https://<render-service>.onrender.com/api/webhooks/flutterwave`.
+
+### Email Delivery on Render Free
+
+Render Free web services cannot make outbound SMTP connections on ports 25, 465, or 587. Use Resend's HTTPS API instead:
+
+1. Create a Resend account and add a domain you control. Configure the DNS records Resend provides and wait for the domain to show as verified. For real signup mail, send from an address on that verified domain; a Gmail address is not a substitute for verifying your sending domain.
+2. Create a Resend API key and add these variables to the Render API service:
+
+| Key | Value |
+|---|---|
+| `EMAIL_PROVIDER` | `resend` |
+| `RESEND_API_KEY` | Resend API key, kept secret |
+| `DEFAULT_FROM_EMAIL` | `Netacess <no-reply@your-verified-domain.com>` using your verified domain |
+
+3. Save the variables and redeploy the Render service. No new Python dependency is needed; the app sends through `https://api.resend.com/emails` using its existing HTTP client.
+4. Test signup with an inbox you control. If delivery fails, inspect the Render service logs and Resend email logs. The API intentionally returns a generic 502 and never exposes the OTP or provider credentials.
+
+To switch back to Gmail SMTP after moving the Render web service to paid compute, set `EMAIL_PROVIDER=smtp` and configure `EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend`, `EMAIL_HOST=smtp.gmail.com`, `EMAIL_PORT=587`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` (a Google App Password), `EMAIL_USE_TLS=true`, and `DEFAULT_FROM_EMAIL` to the authenticated Gmail address or a verified Gmail alias. Keep `RESEND_API_KEY` stored or remove it; it is ignored in SMTP mode. Save and redeploy after switching.
 
 ### Create a Demo Staff Account
 
@@ -89,7 +109,7 @@ Then open `https://<your-vercel-domain>/admin`. It redirects you to `/staff-logi
 
 ### Email OTP Is Not Received
 
-Confirm `EMAIL_BACKEND`, `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, and `DEFAULT_FROM_EMAIL` are configured on the Render API. Check the sender/domain verification and SMTP provider logs. The default local email backend prints messages to server output and does not deliver them to an inbox. A 502 from `/api/auth/otp/send` indicates email delivery failed; a 429 indicates a rate limit or resend cooldown.
+Confirm `EMAIL_PROVIDER` is set to `resend` with a valid `RESEND_API_KEY` and verified sender on Render Free, or `smtp` with valid SMTP settings on paid compute. Check sender/domain verification and the selected provider's delivery logs. The default local email backend prints messages to server output and does not deliver them to an inbox. A 502 from `/api/auth/otp/send` indicates email delivery failed; a 429 indicates a rate limit or resend cooldown.
 
 ### OTP Request Returns 503
 
@@ -104,7 +124,7 @@ python manage.py createcachetable
 
 Then retry `https://<render-service>.onrender.com/health/`; it should return `{"status":"ok","database":"ok","cache":"ok"}`. If it still returns 503, check the API service's runtime logs. When `USE_REDIS=true`, do not create the database cache table to fix this; verify `REDIS_URL` is correct and reachable and is set on the API. Cache or task-broker infrastructure failures are logged with a safe error class and the OTP API returns 503 rather than an opaque 500 after this update.
 
-In the browser Network panel, inspect the failed `/api/auth/otp/send` response. A 429 means a rate limit/cooldown; a 502 indicates SMTP delivery failure; a 503 points to cache, Redis, or database availability. Do not paste API keys or full secret-bearing environment values into support messages.
+In the browser Network panel, inspect the failed `/api/auth/otp/send` response. A 429 means a rate limit/cooldown; a 502 indicates delivery-provider failure; a 503 points to cache, Redis, or database availability. Do not paste API keys or full secret-bearing environment values into support messages.
 
 ### Redis and Celery
 

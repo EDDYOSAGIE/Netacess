@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Header } from "@/components/Header";
+import { PasswordInput } from "@/components/PasswordInput";
 import { api, ApiError, auth } from "@/lib/api";
 import { Steps } from "@/components/Steps";
 
@@ -112,7 +113,7 @@ export default function Verify() {
                 onChange={(e) => change(i, e.target.value)} onKeyDown={(e) => key(i, e)} />
             ))}
           </div>
-          {p?.mode === "signup" && <div className="field"><label htmlFor="signup-password">Create password</label><input id="signup-password" type="password" autoComplete="new-password" minLength={8} required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 8 characters" /></div>}
+          {p?.mode === "signup" && <div className="field"><label htmlFor="signup-password">Create password</label><PasswordInput id="signup-password" autoComplete="new-password" minLength={8} required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 8 characters" /></div>}
           {err && <div className="alert bad" role="alert"><div><b>{err.title}</b>{err.body}</div></div>}
           <button className="btn" type="submit" disabled={busy || code.length !== 6 || (p?.mode === "signup" && password.length < 8)}>{busy ? "Checking…" : "Verify and continue"}</button>
           <div className="row" style={{ fontSize: 14 }}>
